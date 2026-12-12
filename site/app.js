@@ -1,5 +1,4 @@
 (() => {
-  const controls = document.getElementById('launcher-controls');
   const picker = document.getElementById('directory-picker');
   const repo = document.getElementById('repo-choice');
   const launch = document.getElementById('launch-button');
@@ -35,6 +34,9 @@
 
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !popover.hidden) { closeSettings(); return; }
+    // Keep native cursor, selection and list navigation inside the focused control.
+    if (!popover.hidden || event.defaultPrevented || event.isComposing ||
+        event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const vector = axis[event.key];
     if (!vector) return;
     const items = candidates();
@@ -100,23 +102,35 @@
   });
   document.querySelector('.directory-button').addEventListener('click', () => picker.click());
 
-  function closeSettings() {
-    if (popover.hidden) return;
+  let closingTimer;
+  function closeSettings(restoreFocus = true) {
+    if (popover.hidden || popover.classList.contains('closing')) return;
     settings.setAttribute('aria-expanded', 'false');
     popover.classList.add('closing');
-    setTimeout(() => { popover.hidden = true; popover.classList.remove('closing'); settings.focus({ preventScroll: true }); }, 170);
+    closingTimer = setTimeout(() => {
+      popover.hidden = true;
+      popover.classList.remove('closing');
+      if (restoreFocus && (document.activeElement === document.body || popover.contains(document.activeElement))) {
+        settings.focus({ preventScroll: true });
+      }
+    }, 170);
   }
   settings.addEventListener('click', () => {
-    const open = popover.hidden;
-    if (open) {
+    if (popover.hidden || popover.classList.contains('closing')) {
+      clearTimeout(closingTimer);
+      popover.classList.remove('closing');
       popover.hidden = false;
       settings.setAttribute('aria-expanded', 'true');
-      requestAnimationFrame(() => popover.querySelector('.popover-close').focus({ preventScroll: true }));
+      requestAnimationFrame(() => {
+        if (settings.getAttribute('aria-expanded') === 'true') {
+          popover.querySelector('.popover-close').focus({ preventScroll: true });
+        }
+      });
     } else closeSettings();
   });
-  popover.querySelector('.popover-close').addEventListener('click', closeSettings);
+  popover.querySelector('.popover-close').addEventListener('click', () => closeSettings());
   document.addEventListener('pointerdown', event => {
-    if (!popover.hidden && !popover.contains(event.target) && event.target !== settings) closeSettings();
+    if (!popover.hidden && !popover.contains(event.target) && !settings.contains(event.target)) closeSettings(false);
   });
   const reduceMotion = popover.querySelector('[role="switch"]');
   reduceMotion.addEventListener('click', () => {
@@ -125,8 +139,4 @@
     document.body.classList.toggle('reduce-motion', enabled);
   });
   document.querySelectorAll('button[data-page]').forEach(button => button.addEventListener('click', () => announce('这个极简原型暂时只展示启动面板。')));
-  const search = document.getElementById('search');
-  document.addEventListener('keydown', event => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); search.focus(); }
-  });
 })();
