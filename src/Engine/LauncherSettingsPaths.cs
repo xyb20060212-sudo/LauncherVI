@@ -18,7 +18,17 @@ internal static class LauncherSettingsPaths
     internal static string Current(string fileName) => Path.Combine(LauncherPaths.DataDir, fileName);
 
     /// <summary>
-    /// Read path for <paramref name="fileName"/>: new location first, old location second.
+    /// The rolling backup next to the live file: <c>&lt;file&gt;.bak</c>.
+    ///
+    /// Written on every save (last good content), so a brand-new user — who never had a legacy
+    /// layout and therefore gets nothing from the migration — still has a way back if the live
+    /// file is ever written badly or deleted.
+    /// </summary>
+    internal static string Backup(string fileName) => $"{Current(fileName)}.bak";
+
+    /// <summary>
+    /// Read path for <paramref name="fileName"/>, longest chain first:
+    /// live file → rolling <c>.bak</c> → legacy location.
     ///
     /// Callers must keep their own environment-variable override working (isolated test runs set
     /// it): when the override is present it wins outright and no fallback is attempted.
@@ -29,6 +39,33 @@ internal static class LauncherSettingsPaths
             return legacyPath();
 
         string current = Current(fileName);
-        return File.Exists(current) ? current : legacyPath();
+        if (File.Exists(current))
+            return current;
+
+        string backup = Backup(fileName);
+        if (File.Exists(backup))
+            return backup;
+
+        return legacyPath();
+    }
+
+    /// <summary>
+    /// Rolls the live file into <c>.bak</c> before it is overwritten. Best effort: a failure must
+    /// never block saving the user's new choice.
+    /// </summary>
+    internal static void RollBeforeWrite(string fileName)
+    {
+        try
+        {
+            string current = Current(fileName);
+            if (!File.Exists(current))
+                return;
+            File.Copy(current, Backup(fileName), overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                                          or NotSupportedException or ArgumentException)
+        {
+            LauncherLog.Write("settings", $"滚动备份失败（{fileName}）：{error.Message}");
+        }
     }
 }

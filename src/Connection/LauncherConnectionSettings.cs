@@ -154,6 +154,7 @@ internal static class LauncherConnectionFile
         try
         {
             string path = FilePath();
+            LauncherSettingsPaths.RollBeforeWrite("connection.json");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using (var file = new FileStream($"{path}.{Guid.NewGuid():N}.tmp", FileMode.CreateNew))
             {

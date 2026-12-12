@@ -69,6 +69,8 @@ internal static class LauncherDashboardCardsPreferences
         try
         {
             var targetPath = path ?? FilePath();
+            if (path is null)
+                LauncherSettingsPaths.RollBeforeWrite("dashboard-cards.json");
             Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
             temporaryPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
             using (var file = new FileStream(temporaryPath, FileMode.CreateNew))

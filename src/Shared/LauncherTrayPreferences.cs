@@ -45,6 +45,8 @@ internal static class LauncherTrayPreferences
         try
         {
             var targetPath = path ?? FilePath();
+            if (path is null)
+                LauncherSettingsPaths.RollBeforeWrite("tray-preferences.json");
             Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
             temporaryPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
             var stored = new Stored(action != LauncherCloseAction.Ask, action.ToString().ToLowerInvariant());

@@ -149,6 +149,8 @@ internal static class LauncherAppearanceFile
         try
         {
             var path = FilePath();
+            // 写前把上一份滚进 .bak：新用户没有旧布局可回退，这一份是他唯一的退路。
+            LauncherSettingsPaths.RollBeforeWrite("appearance.json");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
             using (var file = new FileStream(temporaryPath, FileMode.CreateNew))

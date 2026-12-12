@@ -120,7 +120,7 @@ internal static class SettingsLayoutMigrator
             }
         }
 
-        bool stateWritten = WriteState(statePath, moved, kept, log);
+        bool stateWritten = WriteState(statePath, legacyRoot, moved, kept, log);
         if (!stateWritten)
         {
             // 状态没写成功 = 这次不算完成：下次启动会重试，已搬的文件会被「新位置优先」跳过。
@@ -201,8 +201,8 @@ internal static class SettingsLayoutMigrator
         }
     }
 
-    private static bool WriteState(string statePath, IReadOnlyList<string> moved, IReadOnlyList<string> kept,
-        Action<string>? log)
+    private static bool WriteState(string statePath, string legacyRoot, IReadOnlyList<string> moved,
+        IReadOnlyList<string> kept, Action<string>? log)
     {
         try
         {
@@ -211,6 +211,7 @@ internal static class SettingsLayoutMigrator
             {
                 Schema = 1,
                 SettingsLayout = TargetLayout,
+                LegacyRoot = legacyRoot,
                 CompletedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
                 Moved = moved.ToList(),
                 KeptStale = kept.ToList(),
@@ -237,6 +238,9 @@ internal static class SettingsLayoutMigrator
     {
         public int Schema { get; set; }
         public int SettingsLayout { get; set; }
+
+        /// <summary>Where the files came from. Kept so a human can find the old copies later.</summary>
+        public string? LegacyRoot { get; set; }
         public string? CompletedAt { get; set; }
         public List<string> Moved { get; set; } = [];
         public List<string> KeptStale { get; set; } = [];

@@ -3014,6 +3014,50 @@ Check(LauncherPortRegistry.HeadlessCandidates.Any(c => c.Relative == "XSEmu.exe"
     Check(recovered.Moved.Contains("appearance.json"), "状态文件损坏时重跑迁移");
 }
 
+// ---- .bak 回退链：新用户也有退路 ----------------------------------------------------
+// 迁移只对存量用户有意义；新用户第一次装就是新布局，唯一的退路是每次保存滚动出来的 .bak。
+{
+    const string bakFile = "appearance.json";
+    string bakCurrent = LauncherSettingsPaths.Current(bakFile);
+    string bakCopy = LauncherSettingsPaths.Backup(bakFile);
+    if (File.Exists(bakCurrent)) File.Delete(bakCurrent);
+    if (File.Exists(bakCopy)) File.Delete(bakCopy);
+
+    LauncherSettingsPaths.RollBeforeWrite(bakFile);
+    Check(!File.Exists(bakCopy), "没有现有文件时不产生备份");
+
+    Directory.CreateDirectory(Path.GetDirectoryName(bakCurrent)!);
+    File.WriteAllText(bakCurrent, "{\"v\":1}");
+    LauncherSettingsPaths.RollBeforeWrite(bakFile);
+    Check(File.Exists(bakCopy) && File.ReadAllText(bakCopy).Contains("v"),
+        "写前把现有文件滚进 .bak");
+
+    File.Delete(bakCurrent);
+    Check(LauncherSettingsPaths.ForRead(bakFile, null, () => "legacy") == bakCopy,
+        "current 缺失时回退 .bak");
+
+    File.Delete(bakCopy);
+    Check(LauncherSettingsPaths.ForRead(bakFile, null, () => "legacy") == "legacy",
+        "current 与 .bak 都没有时回退旧位置");
+
+    File.WriteAllText(bakCurrent, "{\"v\":2}");
+    Check(LauncherSettingsPaths.ForRead(bakFile, "override", () => "legacy") == "legacy",
+        "环境变量覆盖时仍然优先（隔离运行不受 .bak 影响）");
+    File.Delete(bakCurrent);
+}
+
+// 迁移状态文件要记下旧根：人工排查时能直接找到旧文件在哪。
+{
+    string stateData = Path.Combine(root, "state-with-legacy", "data");
+    string stateLegacy = Path.Combine(root, "state-with-legacy", "legacy");
+    Directory.CreateDirectory(stateData);
+    Directory.CreateDirectory(stateLegacy);
+    SettingsLayoutMigrator.EnsureCurrentLayout(stateData, stateLegacy);
+    string statePath = Path.Combine(stateData, "migration-state.json");
+    Check(File.Exists(statePath) && File.ReadAllText(statePath).Contains("legacyRoot"),
+        "迁移状态记录 legacyRoot（手动回退的凭证）");
+}
+
 // ---- 启动参数「三源合并」的优先级策略 ---------------------------------------------
 Check(LauncherLaunchMerge.AppliesContractPresets(hasPortProfile: false, overrideGameSettings: true),
     "没有配置档且玩家开启覆盖时，才叠加契约预设");
