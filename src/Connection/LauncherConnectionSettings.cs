@@ -134,9 +134,7 @@ internal static class LauncherConnectionFile
     {
         try
         {
-            // 步 1：读优先新位置（DataDir），缺失回退旧位置；写入仍在旧位置。
-            string readPath = LauncherSettingsPaths.ForRead("connection.json",
-                Environment.GetEnvironmentVariable("LAUNCHER_CONNECTION_DIR"), FilePath);
+            string readPath = ReadPath();
             using var file = File.OpenRead(readPath);
             if (file.Length > 4096)
                 return LauncherConnectionSettings.Defaults;
@@ -148,13 +146,16 @@ internal static class LauncherConnectionFile
         }
     }
 
+    private static string ReadPath() => LauncherSettingsPaths.ForRead("connection.json",
+        Environment.GetEnvironmentVariable("LAUNCHER_CONNECTION_DIR"), FilePath);
+
     internal static bool Save(LauncherConnectionSettings settings)
     {
         string? temporary = null;
         try
         {
-            string path = FilePath();
-            LauncherSettingsPaths.RollBeforeWrite("connection.json");
+            string path = LauncherSettingsPaths.ForWrite("connection.json",
+                Environment.GetEnvironmentVariable("LAUNCHER_CONNECTION_DIR"), FilePath);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using (var file = new FileStream($"{path}.{Guid.NewGuid():N}.tmp", FileMode.CreateNew))
             {

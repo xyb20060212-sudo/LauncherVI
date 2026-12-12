@@ -16,6 +16,9 @@ void Check(bool condition, string name)
     Console.WriteLine("PASS: " + name);
 }
 
+string data = Path.Combine(Path.GetTempPath(), $"connection-check-{Guid.NewGuid():N}");
+Environment.SetEnvironmentVariable("LAUNCHER_VI_DATA", data);
+Environment.SetEnvironmentVariable("LAUNCHER_CONNECTION_DIR", null);
 var defaults = LauncherConnectionSettings.Defaults;
 Check(defaults.ManualSource == LauncherConnectionSource.GitHub && defaults.AutomaticSource &&
       defaults.ProxyMode == LauncherProxyMode.System && defaults.ProxyDownloads && !defaults.ProxyWebsite,
@@ -102,10 +105,28 @@ string tempPath = Path.Combine(workspace, ".build-state", "connection-smoke-fixt
 Directory.CreateDirectory(tempPath);
 try
 {
+    Directory.CreateDirectory(data);
+    string migrated = Path.Combine(data, "connection.json");
+    File.WriteAllText(migrated, "{}");
+    var migratedSettings = custom with { ProxyPort = 8123 };
+    Check(LauncherConnectionFile.Save(migratedSettings) && LauncherConnectionFile.Load() == migratedSettings.Normalize(),
+        "A migrated configuration remains writable and survives reload");
+    string backup = migrated + ".bak";
+    Check(File.ReadAllText(backup) == "{}", "Saving retains the previous live settings");
+    string previous = File.ReadAllText(migrated);
+    File.Move(migrated, backup, overwrite: true);
+    Check(LauncherConnectionFile.Load() == migratedSettings.Normalize(), "Missing live file falls back to backup");
+    var recovered = migratedSettings with { ProxyPort = 8124 };
+    Check(LauncherConnectionFile.Save(recovered) && File.Exists(migrated) &&
+        LauncherConnectionFile.Load() == recovered.Normalize() && File.ReadAllText(backup) == previous,
+        "Saving after fallback recreates the live file without overwriting the backup");
+    string current = File.ReadAllText(migrated);
     Environment.SetEnvironmentVariable("LAUNCHER_CONNECTION_DIR", tempPath);
     var stored = custom with { ProxyPort = 3128, AutomaticSource = true };
     Check(LauncherConnectionFile.Save(stored) && LauncherConnectionFile.Load() == stored.Normalize(),
         "Round-trip persisted proxy, independent scopes and route selection");
+    Check(File.ReadAllText(migrated) == current && File.ReadAllText(backup) == previous,
+        "Override leaves migrated settings and their backup untouched");
 }
 finally
 {
@@ -115,6 +136,7 @@ finally
     if (!target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         throw new InvalidOperationException("Refusing to clean up outside the connection smoke fixture directory.");
     Directory.Delete(target, recursive: true);
+    if (Directory.Exists(data)) Directory.Delete(data, recursive: true);
 }
 
 Console.WriteLine($"CONNECTION SMOKE: {passed} passed, 0 failed.");

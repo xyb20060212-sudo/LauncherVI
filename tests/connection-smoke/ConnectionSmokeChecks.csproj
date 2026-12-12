@@ -9,5 +9,9 @@
     <Compile Include="../../src/Connection/LauncherConnectionSettings.cs" Link="LauncherConnectionSettings.cs" />
     <Compile Include="../../src/Connection/LauncherConnectionHttp.cs" Link="LauncherConnectionHttp.cs" />
     <Compile Include="../../src/Connection/LauncherConnectionRoutes.cs" Link="LauncherConnectionRoutes.cs" />
+    <Compile Include="../../src/Engine/LauncherSettingsPaths.cs" Link="LauncherSettingsPaths.cs" />
+    <Compile Include="../../src/Engine/LauncherPaths.cs" Link="LauncherPaths.cs" />
+    <Compile Include="../../src/Engine/LauncherIntegrity.cs" Link="LauncherIntegrity.cs" />
+    <Compile Include="../repository-builds/LauncherLogShim.cs" Link="LauncherLogShim.cs" />
   </ItemGroup>
 </Project>

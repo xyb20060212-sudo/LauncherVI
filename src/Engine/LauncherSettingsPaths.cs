@@ -8,9 +8,8 @@ namespace LauncherVI.Engine;
 /// carried them along. The plan (docs/settings-consolidation-plan.md) moves them under
 /// <see cref="LauncherPaths.DataDir"/> in three steps.
 ///
-/// <para><b>This is step 1</b>: reads prefer the new location and fall back to the old one;
-/// writes stay where they were. Nothing moves yet, so no user data is touched — the code just
-/// becomes able to read a consolidated layout before anything writes it.</para>
+/// Reads can fall back to a backup or the legacy location. Writes always target the live
+/// file, unless an explicit override isolates the settings from the data directory.
 /// </summary>
 internal static class LauncherSettingsPaths
 {
@@ -47,6 +46,16 @@ internal static class LauncherSettingsPaths
             return backup;
 
         return legacyPath();
+    }
+
+    /// <summary>Prepare a save without ever treating a read fallback as the write target.</summary>
+    internal static string ForWrite(string fileName, string? environmentOverride, Func<string> overridePath)
+    {
+        if (!string.IsNullOrEmpty(environmentOverride))
+            return overridePath();
+
+        RollBeforeWrite(fileName);
+        return Current(fileName);
     }
 
     /// <summary>

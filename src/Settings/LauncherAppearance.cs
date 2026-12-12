@@ -112,10 +112,8 @@ internal static class LauncherAppearanceFile
         var defaults = LauncherAppearanceSettings.Defaults;
         try
         {
-            // 步 1：读优先新位置（DataDir），缺失回退旧位置；写入仍在旧位置，迁移器上线后改。
-            var path = LauncherSettingsPaths.ForRead("appearance.json",
-                Environment.GetEnvironmentVariable("LAUNCHER_APPEARANCE_DIR"), FilePath);
-            MigrateLegacyFileIfNeeded(FilePath());
+            var path = ReadPath();
+            MigrateLegacyFileIfNeeded(path);
             using var file = File.OpenRead(path);
             if (file.Length > 4096 || JsonSerializer.Deserialize<StoredAppearance>(file, Json) is not { } stored)
                 return defaults;
@@ -143,14 +141,16 @@ internal static class LauncherAppearanceFile
         }
     }
 
+    private static string ReadPath() => LauncherSettingsPaths.ForRead("appearance.json",
+        Environment.GetEnvironmentVariable("LAUNCHER_APPEARANCE_DIR"), FilePath);
+
     internal static bool Save(LauncherAppearanceSettings settings)
     {
         string? temporaryPath = null;
         try
         {
-            var path = FilePath();
-            // 写前把上一份滚进 .bak：新用户没有旧布局可回退，这一份是他唯一的退路。
-            LauncherSettingsPaths.RollBeforeWrite("appearance.json");
+            string path = LauncherSettingsPaths.ForWrite("appearance.json",
+                Environment.GetEnvironmentVariable("LAUNCHER_APPEARANCE_DIR"), FilePath);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
             using (var file = new FileStream(temporaryPath, FileMode.CreateNew))
