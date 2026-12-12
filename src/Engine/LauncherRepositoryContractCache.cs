@@ -44,10 +44,11 @@ internal static class LauncherRepositoryContractCache
             lock (Gate)
             {
                 var cache = Load();
-                var refreshed = Refresh(cache, liveJson, IsInstalled);
+                var isInstalled = LauncherInstalledBuilds.CaptureInstalledVersions();
+                var refreshed = Refresh(cache, liveJson, isInstalled);
                 if (!SameEntries(cache, refreshed))
                     Save(refreshed);
-                return Merge(live, refreshed, IsInstalled);
+                return Merge(live, refreshed, isInstalled);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
@@ -71,7 +72,7 @@ internal static class LauncherRepositoryContractCache
                 var cache = Load();
                 if (cache.Count == 0)
                     return null;
-                var merged = Merge(new RepositoryCatalog(), cache, IsInstalled);
+                var merged = Merge(new RepositoryCatalog(), cache, LauncherInstalledBuilds.CaptureInstalledVersions());
                 return merged.Repositories.Count > 0 ? merged : null;
             }
         }
@@ -186,9 +187,6 @@ internal static class LauncherRepositoryContractCache
     }
 
     // ------------------------------------------------------------------ 内部
-
-    private static bool IsInstalled(string repo, string version) =>
-        LauncherInstalledBuilds.IsVersionInstalled(repo, version);
 
     private static IEnumerable<JsonObject> ItemsOf(JsonNode? root)
     {

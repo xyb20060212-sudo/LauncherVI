@@ -51,22 +51,31 @@ internal static class LauncherInstalledBuilds
 
     internal static string StoreFile => Path.Combine(LauncherPaths.DataDir, "launcher-builds.json");
 
-    internal static IReadOnlyList<InstalledBuild> Load()
+    internal static IReadOnlyList<InstalledBuild> Load() => Load(forUpdate: false);
+
+    private static IReadOnlyList<InstalledBuild> Load(bool forUpdate)
     {
         lock (Gate)
         {
             try
             {
-                if (!System.IO.File.Exists(StoreFile))
-                    return [];
                 string json = System.IO.File.ReadAllText(StoreFile);
-                var list = JsonSerializer.Deserialize<List<InstalledBuild>>(json, Options) ?? [];
-                return list.Where(entry => entry.Repo.Length > 0 && entry.Version.Length > 0 &&
-                                           entry.BuildId.Length > 0 && entry.FileName.Length > 0).ToArray();
+                var list = JsonSerializer.Deserialize<List<InstalledBuild>>(json, Options)
+                    ?? throw new JsonException("Expected an installed-build array.");
+                return list.Where(entry => entry is not null && !string.IsNullOrEmpty(entry.Repo) &&
+                    !string.IsNullOrEmpty(entry.Version) && !string.IsNullOrEmpty(entry.BuildId) &&
+                    !string.IsNullOrEmpty(entry.Directory) && !string.IsNullOrEmpty(entry.FileName)).ToArray();
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return [];
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
             {
                 LauncherLog.Write("repository", $"读取已部署构建记录失败：{error.Message}");
+                // A failed read is not an empty index. Never replace it with just the new record.
+                if (forUpdate)
+                    throw new IOException("无法读取已部署构建记录，已保留原文件。", error);
                 return [];
             }
         }
@@ -79,29 +88,46 @@ internal static class LauncherInstalledBuilds
             string.Equals(item.Repo, repo, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(item.Version, version, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(item.BuildId, buildId, StringComparison.OrdinalIgnoreCase));
-        if (entry is null)
-            return null;
+        return entry is not null && IsPresent(entry) ? entry : null;
+    }
+
+    private static bool IsPresent(InstalledBuild entry)
+    {
         try
         {
-            string file = Path.Combine(entry.Directory, entry.FileName);
-            return System.IO.File.Exists(file) && new FileInfo(file).Length == entry.SizeBytes ? entry : null;
+            var file = new FileInfo(Path.Combine(entry.Directory, entry.FileName));
+            return file.Exists && file.Length == entry.SizeBytes;
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return null;
+            return false;
         }
     }
 
     internal static bool IsVersionInstalled(string repo, string version) =>
         Load().Any(item => string.Equals(item.Repo, repo, StringComparison.OrdinalIgnoreCase) &&
                            string.Equals(item.Version, version, StringComparison.OrdinalIgnoreCase) &&
-                           Find(repo, version, item.BuildId) is not null);
+                           IsPresent(item));
+
+    // One snapshot per refresh, never shared across installs, removals or catalog requests.
+    internal static Func<string, string, bool> CaptureInstalledVersions()
+    {
+        var byRepo = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in Load())
+        {
+            if (!IsPresent(entry)) continue;
+            if (!byRepo.TryGetValue(entry.Repo, out var versions))
+                byRepo[entry.Repo] = versions = new(StringComparer.OrdinalIgnoreCase);
+            versions.Add(entry.Version);
+        }
+        return (repo, version) => byRepo.TryGetValue(repo, out var versions) && versions.Contains(version);
+    }
 
     internal static InstalledBuild Record(InstalledBuild entry)
     {
         lock (Gate)
         {
-            var list = Load().ToList();
+            var list = Load(forUpdate: true).ToList();
             list.RemoveAll(item => Same(item, entry));
             list.Add(entry);
             Write(list);
@@ -113,7 +139,7 @@ internal static class LauncherInstalledBuilds
     {
         lock (Gate)
         {
-            var list = Load().ToList();
+            var list = Load(forUpdate: true).ToList();
             int removed = list.RemoveAll(item =>
                 string.Equals(item.Repo, repo, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(item.Version, version, StringComparison.OrdinalIgnoreCase) &&
@@ -149,8 +175,16 @@ internal static class LauncherInstalledBuilds
             }
             if (!updated)
                 return false;
-            Write(list);
-            return true;
+            try
+            {
+                Write(list);
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Optional reuse metadata must not turn a successful extraction into a failure.
+                return false;
+            }
         }
     }
 
@@ -174,7 +208,7 @@ internal static class LauncherInstalledBuilds
                 continue;
             foreach (var (id, manifest) in item.Extras)
             {
-                if (manifest is null || manifest.Files.Count == 0 || manifest.Target.Length == 0)
+                if (manifest?.Files is not { Count: > 0 } || string.IsNullOrEmpty(manifest.Target))
                     continue;
                 if (!string.Equals(manifest.SourceSha256, sourceSha256, StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -218,12 +252,12 @@ internal static class LauncherInstalledBuilds
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(StoreFile) ?? LauncherPaths.DataDir);
-            System.IO.File.WriteAllText(StoreFile, JsonSerializer.Serialize(list, Options));
+            LauncherPaths.WriteAllTextAtomic(StoreFile, JsonSerializer.Serialize(list, Options));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             LauncherLog.Write("repository", $"写入已部署构建记录失败：{error.Message}");
+            throw;
         }
     }
 }

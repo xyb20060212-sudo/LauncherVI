@@ -229,6 +229,11 @@ await using var server = new TestEndpoint(request =>
         return TestResponse.TooManyRequests();
     if (path.Contains("denied-401"))
         return TestResponse.Refused(401);
+    if (path.Contains("wrong-range"))
+        return TestResponse.Bytes(206, "application/octet-stream", payload[500..],
+            ("Content-Range", $"bytes 0-{payload.Length - 501}/{payload.Length}"));
+    if (path.Contains("ignore-range"))
+        return TestResponse.Bytes(200, "application/octet-stream", payload);
     if (path.Contains("tampered"))
         return TestResponse.Bytes(200, "application/octet-stream", payload.Select(b => (byte)(b ^ 0xFF)).ToArray());
     if (path.Contains("catalog"))
@@ -269,6 +274,17 @@ Check(server.RangeRequests == before + 1, "a partial file is resumed with a Rang
 Check(File.ReadAllBytes(resumed.File).SequenceEqual(payload), "resumed download produces the whole file");
 Check(!File.Exists(Path.Combine(resumeDir, "victory.exe.part")), "the .part file is gone after a clean finish");
 
+string partialPath = Path.Combine(resumeDir, "victory.exe.part");
+File.Delete(resumed.File);
+await File.WriteAllBytesAsync(partialPath, payload[..500]);
+threw = false;
+try { await downloader.DownloadAsync(Asset("wrong-range"), resumeDir, null, null, CancellationToken.None); }
+catch (InvalidDataException) { threw = true; }
+Check(threw && File.ReadAllBytes(partialPath).SequenceEqual(payload[..500]),
+    "an incorrect Content-Range cannot change the saved prefix, even if the payload hashes correctly");
+var restarted = await downloader.DownloadAsync(Asset("ignore-range"), resumeDir, null, null, CancellationToken.None);
+Check(File.ReadAllBytes(restarted.File).SequenceEqual(payload), "HTTP 200 on resume restarts cleanly");
+
 string quotaDir = Path.Combine(root, "quota");
 threw = false;
 try
@@ -294,6 +310,15 @@ catch (InvalidDataException) { threw = true; }
 Check(threw, "a hash mismatch is refused");
 Check(!File.Exists(Path.Combine(tamperedDir, "victory.exe.part")), "a mismatched download is discarded");
 Check(!File.Exists(Path.Combine(tamperedDir, "victory.exe")), "a mismatched download never becomes the final file");
+
+string previousFile = Path.Combine(tamperedDir, "victory.exe");
+await File.WriteAllTextAsync(previousFile, "installed");
+threw = false;
+try { await downloader.DownloadAsync(Asset("tampered"), tamperedDir, null, null, CancellationToken.None); }
+catch (InvalidDataException) { threw = true; }
+Check(threw && File.ReadAllText(previousFile) == "installed", "failed replacement preserves the previous file");
+await downloader.DownloadAsync(asset, tamperedDir, null, null, CancellationToken.None);
+Check(File.ReadAllBytes(previousFile).SequenceEqual(payload), "a verified update replaces the previous file");
 
 var quotaSnapshot = await downloader.QuotaAsync(null, CancellationToken.None);
 Check(quotaSnapshot?.RemainingBytes == 52428000, "quota endpoint is read through the same client");
@@ -1084,7 +1109,37 @@ LauncherInstalledBuilds.Record(new InstalledBuild
 Check(LauncherInstalledBuilds.IsVersionInstalled("owner/name", "20261203_1"),
     "the recorded build reads as installed while the exe is there");
 
+string indexJson = File.ReadAllText(LauncherInstalledBuilds.StoreFile);
+var existingBuild = LauncherInstalledBuilds.Load().First(item => item.Repo == "owner/name");
+File.WriteAllText(LauncherInstalledBuilds.StoreFile, "[broken");
+threw = false;
+try { LauncherInstalledBuilds.Record(existingBuild); }
+catch (IOException) { threw = true; }
+Check(threw && File.ReadAllText(LauncherInstalledBuilds.StoreFile) == "[broken",
+    "recording an install never overwrites an unreadable index");
+File.WriteAllText(LauncherInstalledBuilds.StoreFile, indexJson);
+if (OperatingSystem.IsWindows())
+{
+    using var lockedIndex = File.Open(LauncherInstalledBuilds.StoreFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+    threw = false;
+    try { LauncherInstalledBuilds.Forget("owner/name", "20261203_1", "universal"); }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { threw = true; }
+    Check(threw && File.ReadAllText(LauncherInstalledBuilds.StoreFile) == indexJson &&
+        !Directory.EnumerateFiles(Path.GetDirectoryName(LauncherInstalledBuilds.StoreFile)!, "launcher-builds.json.*.tmp").Any(),
+        "a blocked commit reports failure, preserves the index and cleans its staging file");
+}
+File.WriteAllText(LauncherInstalledBuilds.StoreFile, indexJson.Insert(indexJson.IndexOf('[') + 1,
+    """null, {"repo": null}, """));
+Check(LauncherInstalledBuilds.IsVersionInstalled("owner/name", "20261203_1"),
+    "null entries cannot hide valid records in the same installation index");
+File.WriteAllText(LauncherInstalledBuilds.StoreFile, indexJson);
+var installedSnapshot = LauncherInstalledBuilds.CaptureInstalledVersions();
+Check(installedSnapshot("OWNER/Name", "20261203_1") && !installedSnapshot("owner/name", "missing"),
+    "installed version lookups are case insensitive and specific to a version");
 var outcome = LauncherRepositoryRemoval.Execute(withShaders);
+Check(installedSnapshot("owner/name", "20261203_1") &&
+    !LauncherInstalledBuilds.CaptureInstalledVersions()("owner/name", "20261203_1"),
+    "each refresh sees current disk state without changing an existing snapshot");
 Check(outcome.Ok && outcome.Leftover.Count == 0, "execute deletes every planned folder");
 Check(!Directory.Exists(installDir), "the install folder is gone after execute");
 Check(!Directory.Exists(shaderDir), "the shader cache is gone after execute");
@@ -2801,7 +2856,7 @@ try
     Uri epPrimary = new("https://vi.invalid/api/launcher/crash-report");
     Uri epFallback = new("https://vix.invalid/api/launcher/crash-report");
     var hitUris = new List<Uri>();
-    using (var mockHandler = new CrashMockHttpHandler(async (req, ct) =>
+    using (var mockHandler = new FixtureHttpHandler(async (req, ct) =>
     {
         hitUris.Add(req.RequestUri!);
         string body = await req.Content!.ReadAsStringAsync(ct);
@@ -2831,7 +2886,7 @@ try
         exception: new ArgumentException("bad-schema"), queueDirectory: crashQueuePrimary)!;
     string q503 = LauncherCrashReporter.WriteCrashReceipt("0.3.3.1", "appdomain",
         exception: new IOException("server-down"), queueDirectory: crashQueueRuntime)!;
-    using (var rejectRetryHandler = new CrashMockHttpHandler(async (req, ct) =>
+    using (var rejectRetryHandler = new FixtureHttpHandler(async (req, ct) =>
     {
         string body = await req.Content!.ReadAsStringAsync(ct);
         if (body.Contains("bad-schema", StringComparison.Ordinal))
@@ -3359,8 +3414,9 @@ Check(LauncherLaunchMerge.DescribePrecedence().StartsWith("端口配置档"),
               && File.Exists(LauncherRepositoryContractCache.StoreFile),
             "成功拉取目录后为已装版本落盘契约快照");
 
-        var dead = new RepositoryDownloader(new HttpClient { Timeout = TimeSpan.FromSeconds(3) },
-            "http://127.0.0.1:9", "http://127.0.0.1:9/catalog");
+        using var offlineClient = new HttpClient(new FixtureHttpHandler((_, _) =>
+            throw new HttpRequestException("Offline fixture")));
+        var dead = new RepositoryDownloader(offlineClient, "https://fixture.test", "https://fixture.test/catalog");
         var offline = await dead.FetchCatalogAsync(CancellationToken.None);
         var offlineV1 = offline.Find("owner/keep")?.Versions.SingleOrDefault();
         Check(offlineV1 is { Name: "v1", Retired: true } && offlineV1.Launch.Arguments.SequenceEqual(["--old"]),
@@ -3519,7 +3575,7 @@ internal sealed class InlineProgress<T> : IProgress<T>
     public void Report(T value) => _report(value);
 }
 
-internal sealed class CrashMockHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+internal sealed class FixtureHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         => responder(request, cancellationToken);

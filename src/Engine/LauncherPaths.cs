@@ -720,9 +720,9 @@ internal static class LauncherPaths
         string directory = Path.GetDirectoryName(path) ?? DataDir;
         Directory.CreateDirectory(directory);
         string temporary = Path.Combine(directory, $"{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
-        File.WriteAllText(temporary, content, new UTF8Encoding(false));
         try
         {
+            File.WriteAllText(temporary, content, new UTF8Encoding(false));
             File.Move(temporary, path, overwrite: true);
         }
         finally

@@ -576,6 +576,7 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
         string query = SearchBox.Text?.Trim() ?? string.Empty;
         string? previous = (List.SelectedItem as LauncherRepositoryPickerItem)?.Key;
         var nextItems = new List<LauncherRepositoryPickerItem>();
+        var isInstalled = LauncherInstalledBuilds.CaptureInstalledVersions();
         RepositoryRecord? activeVersionRepo = null;
         if (_level == Level.Versions)
         {
@@ -585,14 +586,14 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
             IReadOnlyList<RepositoryVersion> compatible = RepositoryBuildMatcher.FilterVersionsByVendors(
                 activeVersionRepo?.Versions ?? [],
                 LauncherRepositoryFilterStore.SelectedBrands,
-                version => LauncherInstalledBuilds.IsVersionInstalled(_versionRepo, version.Name));
+                version => isInstalled(_versionRepo, version.Name));
             // 新的排最上面：先按目录里的自定义版本号，构建时间兜底（见 LauncherVersionOrder）。
             // 已部署的只在同一天时优先，免得刚发布的新构建被旧版本压下去。
             foreach (var version in compatible
                          .OrderBy(version => version, LauncherVersionOrder.NewestFirst)
                          .ThenByDescending(version =>
-                             LauncherInstalledBuilds.IsVersionInstalled(_versionRepo, version.Name)))
-                nextItems.Add(CreateVersionItem(version));
+                             isInstalled(_versionRepo, version.Name)))
+                nextItems.Add(CreateVersionItem(version, isInstalled(_versionRepo, version.Name)));
         }
         else
         {
@@ -600,9 +601,9 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
             foreach (var repository in _repositories
                          .Where(MatchesBrand)
                          .OrderByDescending(LatestBuildDate)
-                         .ThenByDescending(HasInstalledVersion)
+                         .ThenByDescending(repo => repo.Versions.Any(version => isInstalled(repo.Repo, version.Name)))
                          .ThenBy(repo => repo.Repo, StringComparer.OrdinalIgnoreCase))
-                nextItems.Add(CreateRepositoryItem(repository));
+                nextItems.Add(CreateRepositoryItem(repository, isInstalled));
         }
 
         if (query.Length > 0)
@@ -714,13 +715,13 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
         SummaryText.Text = category.Length == 0 ? summary : $"{category} · {summary}";
     }
 
-    private LauncherRepositoryPickerItem CreateRepositoryItem(RepositoryRecord repository)
+    private LauncherRepositoryPickerItem CreateRepositoryItem(RepositoryRecord repository, Func<string, string, bool> isInstalled)
     {
         // 状态标签上的版本号与点开后那个版本列表同一来源：RepositoryVersion.DisplayName
         // （目录里的自定义版本号 label，没写才回落到内部标识 name）。
         // 以前这里直接用 version.Name，于是同一行写「已部署 · 20261203_1」，点开却是 v0.7.0。
         var installedVersion = repository.Versions
-            .FirstOrDefault(version => LauncherInstalledBuilds.IsVersionInstalled(repository.Repo, version.Name));
+            .FirstOrDefault(version => isInstalled(repository.Repo, version.Name));
         bool installed = installedVersion is not null;
         string status = installed
             ? string.Format(CultureInfo.CurrentCulture,
@@ -758,9 +759,8 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
         };
     }
 
-    private LauncherRepositoryPickerItem CreateVersionItem(RepositoryVersion version)
+    private LauncherRepositoryPickerItem CreateVersionItem(RepositoryVersion version, bool installed)
     {
-        bool installed = LauncherInstalledBuilds.IsVersionInstalled(_versionRepo, version.Name);
         bool deployable = !version.Retired && version.Builds.Any(build => build.Asset.IsUsable);
         string builds = string.Join(" · ", version.Builds.Select(build => build.Label(_text.Language)));
         string status = installed
@@ -833,9 +833,6 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
             "Intel" => LauncherRepositoryBrands.Intel,
             _ => null,
         }).OfType<string>();
-
-    private static bool HasInstalledVersion(RepositoryRecord repository) =>
-        repository.Versions.Any(version => LauncherInstalledBuilds.IsVersionInstalled(repository.Repo, version.Name));
 
     private static bool HasDeployableBuild(RepositoryRecord repository) =>
         repository.Versions.Any(version => !version.Retired && version.Builds.Any(build => build.Asset.IsUsable));

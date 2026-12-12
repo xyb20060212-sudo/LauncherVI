@@ -1154,7 +1154,7 @@ internal sealed class RepositoryDownloader
             if (existing.Length == asset.SizeBytes && await MatchesAsync(destination, asset.Sha256, cancellation)
                     .ConfigureAwait(false))
                 return new RepositoryDownloadOutcome(destination, existing.Length, true);
-            File.Delete(destination);
+            // Keep the installed file until a verified replacement can be moved into place.
         }
 
         long start = 0;
@@ -1186,12 +1186,19 @@ internal sealed class RepositoryDownloader
         if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
             throw new HttpRequestException($"下载失败 HTTP {(int)response.StatusCode}", null, response.StatusCode);
 
-        bool resuming = response.StatusCode == HttpStatusCode.PartialContent && start > 0;
-        long total = response.Content.Headers.ContentLength is long length ? length + (resuming ? start : 0) : asset.SizeBytes;
-        if (total > 0 && asset.SizeBytes > 0 && total != asset.SizeBytes)
-            throw new InvalidDataException($"下载体积 {total} 与目录声明 {asset.SizeBytes} 不一致");
+        bool resuming = response.StatusCode == HttpStatusCode.PartialContent;
+        if (resuming)
+        {
+            var range = response.Content.Headers.ContentRange;
+            if (start == 0 || range is null || !string.Equals(range.Unit, "bytes", StringComparison.OrdinalIgnoreCase)
+                || range.From != start || range.To != asset.SizeBytes - 1
+                || (range.Length is long size && size != asset.SizeBytes))
+                throw new InvalidDataException("续传范围与请求不一致，已保留原断点");
+        }
 
         long received = resuming ? start : 0;
+        if (response.Content.Headers.ContentLength is long length && length != asset.SizeBytes - received)
+            throw new InvalidDataException($"下载体积 {length} 与预期剩余 {asset.SizeBytes - received} 不一致");
         await using (var target = new FileStream(part, resuming ? FileMode.Append : FileMode.Create, FileAccess.Write,
                          FileShare.None, 81920, useAsync: true))
         {
@@ -1200,9 +1207,11 @@ internal sealed class RepositoryDownloader
             int read;
             while ((read = await source.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
             {
+                if (read > asset.SizeBytes - received)
+                    throw new InvalidDataException("下载内容超过目录声明的大小");
                 await target.WriteAsync(buffer.AsMemory(0, read), cancellation).ConfigureAwait(false);
                 received += read;
-                progress?.Report((received, total > 0 ? total : asset.SizeBytes));
+                progress?.Report((received, asset.SizeBytes));
             }
         }
 
