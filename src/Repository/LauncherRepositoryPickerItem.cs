@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
@@ -8,8 +9,29 @@ namespace LauncherVI;
 /// 面板用 <see cref="ListView"/> 承载它，键盘导航交给平台，所以这里只负责"这一行长什么样"，
 /// 以及给读屏用的名字和 AutomationId。
 /// </summary>
-internal sealed class LauncherRepositoryPickerItem
+internal sealed class LauncherRepositoryPickerItem : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    // 展开状态跟随数据项，避免 ListView 复用容器时把状态带到别的行。
+    private bool _summaryExpanded;
+    internal string ExpandText { get; init; } = string.Empty;
+    internal string CollapseText { get; init; } = string.Empty;
+    internal int SummaryLines => _summaryExpanded ? 0 : 1;
+    internal TextTrimming SummaryTrim => _summaryExpanded ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+    internal Visibility SummaryToggleVisibility => string.IsNullOrWhiteSpace(Summary) ? Visibility.Collapsed : Visibility.Visible;
+    internal string SummaryToggleText => _summaryExpanded ? CollapseText : ExpandText;
+    internal string SummaryToggleName => $"{SummaryToggleText} · {Title}";
+
+    internal void ToggleSummary()
+    {
+        _summaryExpanded = !_summaryExpanded;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryLines)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryTrim)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryToggleText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryToggleName)));
+    }
+
     /// <summary>仓库页是 <c>owner/name</c>，构建日期页是 <c>owner/name|版本</c>。</summary>
     internal string Key { get; init; } = string.Empty;
 

@@ -202,7 +202,23 @@
                                                            Foreground="{x:Bind NewBadgeBrush, Mode=OneTime}" />
                                             </Border>
                                         </Grid>
-                                        <TextBlock Text="{x:Bind Summary, Mode=OneTime}" Style="{StaticResource PickerItemSummary}" />
+                                        <Grid ColumnSpacing="4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{x:Bind Summary, Mode=OneTime}" Style="{StaticResource PickerItemSummary}"
+                                                       VerticalAlignment="Center" TextWrapping="Wrap"
+                                                       TextTrimming="{x:Bind SummaryTrim, Mode=OneWay}"
+                                                       MaxLines="{x:Bind SummaryLines, Mode=OneWay}" />
+                                            <Button Grid.Column="1" VerticalAlignment="Top" Padding="5,2" MinHeight="24"
+                                                    Background="Transparent" BorderThickness="0" FontSize="11"
+                                                    CornerRadius="{x:Bind ChipCornerRadius, Mode=OneTime}"
+                                                    Visibility="{x:Bind SummaryToggleVisibility, Mode=OneTime}"
+                                                    AutomationProperties.Name="{x:Bind SummaryToggleName, Mode=OneWay}"
+                                                    Content="{x:Bind SummaryToggleText, Mode=OneWay}"
+                                                    Click="{x:Bind ToggleSummary}" />
+                                        </Grid>
                                         <Border Visibility="{x:Bind BrandsVisibility, Mode=OneTime}" HorizontalAlignment="Left"
                                                 CornerRadius="{x:Bind ChipCornerRadius, Mode=OneTime}"
                                                 Padding="4,0,4,1" Margin="0,1,0,0"

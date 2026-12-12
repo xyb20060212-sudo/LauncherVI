@@ -645,6 +645,8 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
             if (!string.Equals(a.Key, b.Key, StringComparison.Ordinal) ||
                 !string.Equals(a.Title, b.Title, StringComparison.Ordinal) ||
                 !string.Equals(a.Summary, b.Summary, StringComparison.Ordinal) ||
+                !string.Equals(a.ExpandText, b.ExpandText, StringComparison.Ordinal) ||
+                !string.Equals(a.CollapseText, b.CollapseText, StringComparison.Ordinal) ||
                 !string.Equals(a.Status, b.Status, StringComparison.Ordinal) ||
                 !string.Equals(a.Brands, b.Brands, StringComparison.Ordinal) ||
                 !string.Equals(a.IconPath, b.IconPath, StringComparison.OrdinalIgnoreCase) ||
@@ -735,6 +737,8 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
             Key = repository.Repo,
             Repo = repository.Repo,
             Title = repository.Title(_text.Language),
+            ExpandText = _text.Get("repositoryPickerExpand"),
+            CollapseText = _text.Get("repositoryPickerCollapse"),
             Summary = repository.Description(_text.Language),
             Status = status,
             StatusBrush = StatusBrush(installed, HasDeployableBuild(repository)),
@@ -772,6 +776,8 @@ public sealed partial class LauncherRepositoryPickerPanel : UserControl
             Repo = _versionRepo,
             Version = version.Name,
             Title = DescribeVersion(_text, version.DisplayName, version.BuiltAt),
+            ExpandText = _text.Get("repositoryPickerExpand"),
+            CollapseText = _text.Get("repositoryPickerCollapse"),
             Summary = builds.Length > 0 ? builds : version.BuiltAt,
             Status = status,
             StatusBrush = StatusBrush(installed, deployable),
