@@ -130,7 +130,7 @@ function securityHeaders(response) {
 }
 
 function sendJson(response, request, status, value, headers = {}) {
-  const body = Buffer.from(JSON.stringify(value), 'utf8');
+  const body = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value), 'utf8');
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': body.length,
@@ -215,6 +215,17 @@ async function createLauncherServer(options = {}) {
     throw new Error('HTTPS mode requires a valid defaults file or an existing persistent configuration.');
   }
   const viStore = options.viStore || await new ConsoleStore(options.dataDir || path.join(__dirname, 'data')).initialize();
+  // One immutable public representation per committed revision. A 304 or HEAD
+  // should not deep-clone, filter, serialize and hash the catalog on each poll.
+  let published;
+  function publicConfig() {
+    if (!published || published.revision !== store.etag) {
+      const config = publicProjection(store.snapshot());
+      published = { revision: store.etag, etag: makeEtag(config), body: Buffer.from(JSON.stringify(config)) };
+    }
+    return published;
+  }
+
   const sessions = new Map();
   // The proxy is the only network peer in production; do not read forwarded IP headers.
   let loginFailures = 0;
@@ -342,11 +353,10 @@ async function createLauncherServer(options = {}) {
       if (!['GET', 'HEAD'].includes(request.method)) {
         throw new HttpError(405, 'method_not_allowed', '公开接口只读。', { Allow: 'GET, HEAD' });
       }
-      const config = publicProjection(store.snapshot());
-      const etag = makeEtag(config);
+      const { body, etag } = publicConfig();
       const cacheControl = 'no-cache, must-revalidate';
       if (matchesReadValidator(request.headers['if-none-match'], etag)) return sendNotModified(response, etag, cacheControl);
-      return sendJson(response, request, 200, config, { ETag: etag, 'Cache-Control': cacheControl });
+      return sendJson(response, request, 200, body, { ETag: etag, 'Cache-Control': cacheControl });
     }
 
     if (pathname === '/api/launcher/admin/session' && request.method === 'GET') {

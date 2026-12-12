@@ -93,6 +93,35 @@ test('anonymous config exposes only enabled entries and supports ETag revalidati
   assert.equal(write.headers.get('allow'), 'GET, HEAD');
 });
 
+test('public config reuses one snapshot and refreshes only after a committed write', async t => {
+  const { store, request } = await startService(t);
+  const snapshot = store.snapshot.bind(store);
+  let reads = 0;
+  store.snapshot = () => { reads++; return snapshot(); };
+  const route = '/api/launcher/config';
+  const first = await request(route);
+  const original = await first.text();
+  const etag = first.headers.get('etag');
+  const head = await request(route, { method: 'HEAD' });
+  assert.equal(Number(head.headers.get('content-length')), Buffer.byteLength(original));
+  assert.equal(await head.text(), '');
+  const revalidate = () => request(route, { headers: { 'If-None-Match': etag } });
+  assert.equal((await revalidate()).status, 304);
+  assert.equal(await (await request(route)).text(), original);
+  assert.equal(reads, 1);
+
+  const updated = snapshot();
+  updated.background.color = '#121212';
+  await assert.rejects(store.save(updated, '"stale"'), { code: 'etag_mismatch' });
+  assert.equal((await revalidate()).status, 304);
+  assert.equal(reads, 1);
+  await store.save(updated, store.etag);
+  const changed = await revalidate();
+  assert.equal(changed.status, 200);
+  assert.notEqual(changed.headers.get('etag'), etag);
+  assert.equal((await changed.json()).background.color, '#121212');
+});
+
 test('no management key keeps admin data and writes unavailable', async t => {
   const service = await startService(t, { enabled: false });
   const session = await service.request('/api/launcher/admin/session', { origin: false });
