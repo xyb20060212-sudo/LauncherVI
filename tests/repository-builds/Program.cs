@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LauncherVI;
 using LauncherVI.Engine;
+using LauncherVI.Plugins;
 
 // 启动器侧「分构建 + 下载 + 卸载」的契约检查：
 //   1. repos.json 的 builds[] 解析（含旧版单 executable 回落与坏条目跳过）；
@@ -3056,6 +3057,154 @@ Check(LauncherPortRegistry.HeadlessCandidates.Any(c => c.Relative == "XSEmu.exe"
     string statePath = Path.Combine(stateData, "migration-state.json");
     Check(File.Exists(statePath) && File.ReadAllText(statePath).Contains("legacyRoot"),
         "迁移状态记录 legacyRoot（手动回退的凭证）");
+}
+
+// ---- Mod 合并与冲突（阶段 0 冻结 + 阶段 1 依赖/冲突） --------------------------------
+// 合并逻辑从 LauncherPluginHost 抽到 LauncherModMerge 才可测；这里先冻结原有行为
+// （参数整串去重、环境覆盖），再覆盖新加的依赖/冲突校验。
+{
+    var defA = new ModDefinition { Id = "a", Name = "A" };
+    var defB = new ModDefinition { Id = "b", Name = "B", DependsOn = ["a"] };
+    var defC = new ModDefinition { Id = "c", Name = "C", ConflictsWith = ["a"] };
+
+    // 冻结：没有 ActiveMods 的贡献直接应用；参数整串去重、环境覆盖/新增。
+    var plan = new LaunchPlan { Exe = "x.exe", Args = ["--base"], Env = new(StringComparer.Ordinal) { ["A"] = "1" } };
+    var plain = new ModContribution();
+    plain.Arguments.Add("--base");
+    plain.Arguments.Add("--extra");
+    plain.Environment["A"] = "2";
+    plain.Environment["B"] = "new";
+    var merged = LauncherModMerge.Apply(plan, [new LauncherModMerge.Contribution("p1", plain, [defA])]);
+    Check(merged.Applied.Count == 1 && merged.Refusals.Count == 0, "没有 ActiveMods 的贡献直接应用");
+    Check(plan.Args.Count(a => a == "--base") == 1, "参数按整串去重");
+    Check(plan.Args.Contains("--extra"), "新参数被追加");
+    Check(plan.Env["A"] == "2" && plan.Env["B"] == "new", "环境变量覆盖与新增");
+
+    // 依赖满足 → 通过。
+    var okContribution = new ModContribution();
+    okContribution.ActiveMods.Add("a");
+    okContribution.ActiveMods.Add("b");
+    var okResult = LauncherModMerge.Apply(new LaunchPlan(), [new LauncherModMerge.Contribution("p2", okContribution, [defA, defB])]);
+    Check(okResult.Applied.Count == 1, "依赖满足时整份应用");
+
+    // 缺依赖 → 整份拒绝，原因进备注。
+    var missing = new ModContribution();
+    missing.ActiveMods.Add("b");
+    var missingResult = LauncherModMerge.Apply(new LaunchPlan(), [new LauncherModMerge.Contribution("p3", missing, [defA, defB])]);
+    Check(missingResult.Refusals.Count == 1 && missingResult.Applied.Count == 0, "缺依赖时整份拒绝（不应用一半）");
+    Check(missingResult.Notes.Any(note => note.Contains("需要")), "缺依赖原因写进启动备注");
+
+    // 冲突对 → 拒绝。
+    var clash = new ModContribution();
+    clash.ActiveMods.Add("a");
+    clash.ActiveMods.Add("c");
+    var clashResult = LauncherModMerge.Apply(new LaunchPlan(), [new LauncherModMerge.Contribution("p4", clash, [defA, defC])]);
+    Check(clashResult.Refusals.Count == 1 && clashResult.Applied.Count == 0, "互相冲突的两个 Mod 整份拒绝");
+
+    // 加载了未声明的 Mod → 拒绝（插件两处说法不一致）。
+    var unknown = new ModContribution();
+    unknown.ActiveMods.Add("nope");
+    var unknownResult = LauncherModMerge.Apply(new LaunchPlan(), [new LauncherModMerge.Contribution("p5", unknown, [])]);
+    Check(unknownResult.Refusals.Count == 1, "加载未声明 Mod 被拒绝");
+
+    // 被拒绝的贡献不能污染 plan。
+    var polluted = new LaunchPlan { Exe = "x.exe" };
+    var bad = new ModContribution();
+    bad.ActiveMods.Add("nope");
+    bad.Arguments.Add("--should-not-appear");
+    LauncherModMerge.Apply(polluted, [new LauncherModMerge.Contribution("p6", bad, [])]);
+    Check(!polluted.Args.Contains("--should-not-appear"), "被拒绝的贡献不写入任何参数");
+}
+
+// ---- Mod 文件操作：备份与还原（阶段 2） --------------------------------------------
+// Copy 以前是 overwrite:true，卸载后玩家的原文件就永久变成 Mod 版本了。
+{
+    string gameDir = Path.Combine(root, "mod-files-game");
+    string pluginDir = Path.Combine(root, "mod-files-plugin");
+    Directory.CreateDirectory(gameDir);
+    Directory.CreateDirectory(pluginDir);
+    string target = Path.Combine(gameDir, "settings.ini");
+    string source = Path.Combine(pluginDir, "settings.ini");
+    File.WriteAllText(target, "original");
+    File.WriteAllText(source, "modded");
+
+    var copy = new ModFileAction
+    {
+        Kind = ModFileActionKind.Copy,
+        SourcePath = source,
+        RelativeTarget = "settings.ini",
+    };
+    string err = LauncherModFiles.Apply(gameDir, copy, pluginDir, null);
+    Check(err.Length == 0, "覆盖复制成功");
+    Check(File.ReadAllText(target) == "modded", "目标变成 mod 内容");
+    Check(File.Exists(LauncherModFiles.BackupPathFor(target)), "首次覆盖产生 .pre-mod 备份");
+    Check(File.ReadAllText(LauncherModFiles.BackupPathFor(target)) == "original", "备份保存的是原文件内容");
+
+    File.WriteAllText(source, "modded2");
+    LauncherModFiles.Apply(gameDir, copy, pluginDir, null);
+    Check(File.ReadAllText(LauncherModFiles.BackupPathFor(target)) == "original",
+        "二次覆盖不覆盖备份（备份永远是原件）");
+
+    var restore = new ModFileAction { Kind = ModFileActionKind.Restore, RelativeTarget = "settings.ini" };
+    string restoreErr = LauncherModFiles.Apply(gameDir, restore, pluginDir, null);
+    Check(restoreErr.Length == 0 && File.ReadAllText(target) == "original", "Restore 还原原文件");
+    Check(!File.Exists(LauncherModFiles.BackupPathFor(target)), "还原后删除备份");
+
+    string noBackup = LauncherModFiles.Apply(gameDir,
+        new ModFileAction { Kind = ModFileActionKind.Restore, RelativeTarget = "nope.ini" });
+    Check(noBackup.Length > 0, "没有备份时 Restore 返回错误");
+
+    string escape = LauncherModFiles.Apply(gameDir,
+        new ModFileAction { Kind = ModFileActionKind.Copy, SourcePath = source, RelativeTarget = "../escape.ini" },
+        pluginDir, null);
+    Check(escape.Contains("拒绝"), "越界写入仍被拒绝");
+
+    string outside = LauncherModFiles.Apply(gameDir,
+        new ModFileAction { Kind = ModFileActionKind.Copy, SourcePath = target, RelativeTarget = "x.ini" },
+        pluginDir, null);
+    Check(outside.Contains("拒绝"), "插件目录之外的复制源仍被拒绝");
+}
+
+// ---- Mod 参数冲突检测（阶段 3） ----------------------------------------------------
+// argv 顺序不改（端口怎么解析我们不知道），但两个 Mod 给同一个开关设了不同值时要让玩家看见。
+{
+    Check(LauncherModMerge.SwitchNameOf("--res") == "--res", "识别 --name");
+    Check(LauncherModMerge.SwitchNameOf("-n") == "-n", "识别 -n");
+    Check(LauncherModMerge.SwitchNameOf("--res=1440") == "--res", "识别 --name=value");
+    Check(LauncherModMerge.SwitchNameOf("1440") is null, "裸值不算开关");
+
+    ModContribution ContributionWith(params string[] args)
+    {
+        var contribution = new ModContribution();
+        foreach (string arg in args)
+            contribution.Arguments.Add(arg);
+        return contribution;
+    }
+
+    var plan = new LaunchPlan { Exe = "x.exe" };
+    var result = LauncherModMerge.Apply(plan,
+    [
+        new LauncherModMerge.Contribution("p1", ContributionWith("--res=1080"), []),
+        new LauncherModMerge.Contribution("p2", ContributionWith("--res=1440"), []),
+    ]);
+    Check(result.Notes.Any(note => note.Contains("--res") && note.Contains("取值不同")),
+        "同开关不同值给出冲突提示");
+    Check(plan.Args.Count(arg => arg.StartsWith("--res", StringComparison.Ordinal)) == 2,
+        "argv 顺序与数量不被改写");
+
+    var quiet = LauncherModMerge.Apply(new LaunchPlan(),
+    [
+        new LauncherModMerge.Contribution("p1", ContributionWith("--res=1080"), []),
+        new LauncherModMerge.Contribution("p2", ContributionWith("--vsync=0"), []),
+    ]);
+    Check(!quiet.Notes.Any(note => note.Contains("取值不同")), "不同开关不提示");
+
+    var same = LauncherModMerge.Apply(new LaunchPlan(),
+    [
+        new LauncherModMerge.Contribution("p1", ContributionWith("--res=1080"), []),
+        new LauncherModMerge.Contribution("p2", ContributionWith("--res=1080"), []),
+    ]);
+    Check(!same.Notes.Any(note => note.Contains("取值不同")), "相同取值不提示（整串去重先命中）");
 }
 
 // ---- 启动参数「三源合并」的优先级策略 ---------------------------------------------

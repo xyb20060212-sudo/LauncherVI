@@ -61,6 +61,19 @@ public sealed class ModDefinition
     /// it on through <see cref="ModLaunchContext.Settings"/>.
     /// </summary>
     public bool EnabledByDefault { get; set; } = true;
+
+    /// <summary>
+    /// Mods (same plugin, by <see cref="Id"/>) this one needs. A launch that activates this mod
+    /// without them is refused with a note the player can see, instead of failing silently
+    /// halfway through.
+    /// </summary>
+    public List<string> DependsOn { get; set; } = [];
+
+    /// <summary>
+    /// Mods (same plugin, by <see cref="Id"/>) this one cannot run alongside. Two mods that both
+    /// rewrite the same file would otherwise "work" by letting the last one win.
+    /// </summary>
+    public List<string> ConflictsWith { get; set; } = [];
 }
 
 /// <summary>What the launcher is about to start, handed to <see cref="IModProvider.Contribute"/>.</summary>
@@ -110,8 +123,19 @@ public sealed class ModContribution
     /// <summary>Lines written to the launch job log, so the player sees what was loaded.</summary>
     public List<string> Notes { get; } = [];
 
+    /// <summary>
+    /// Which <see cref="ModDefinition.Id"/>s this contribution actually activates.
+    ///
+    /// <para>The host cannot see inside the plugin, so it cannot know which of the plugin's mods
+    /// the player really turned on. Declaring them here lets the host check
+    /// <see cref="ModDefinition.DependsOn"/> / <see cref="ModDefinition.ConflictsWith"/> before
+    /// applying anything, and refuse the contribution with a readable note when they don't hold.</para>
+    /// </summary>
+    public List<string> ActiveMods { get; } = [];
+
     public bool IsEmpty =>
-        Arguments.Count == 0 && Environment.Count == 0 && Files.Count == 0 && Notes.Count == 0;
+        Arguments.Count == 0 && Environment.Count == 0 && Files.Count == 0 && Notes.Count == 0
+        && ActiveMods.Count == 0;
 }
 
 /// <summary>What a <see cref="ModFileAction"/> does.</summary>
@@ -128,6 +152,13 @@ public enum ModFileActionKind
 
     /// <summary>Let the mod write the target itself; the launcher only makes sure the parent exists.</summary>
     TouchDirectory,
+
+    /// <summary>
+    /// Put back the original file saved before a mod first overwrote it
+    /// (<c>&lt;target&gt;.pre-mod</c>). Used by uninstall so the player's own file is restored
+    /// rather than left as the mod's version.
+    /// </summary>
+    Restore,
 }
 
 /// <summary>

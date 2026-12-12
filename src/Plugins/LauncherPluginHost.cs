@@ -1237,6 +1237,9 @@ internal sealed class LauncherPluginHost
         if (!AllowMods)
             return notes;
 
+        var contributions = new List<LauncherModMerge.Contribution>();
+        var plugins = new Dictionary<string, LoadedPlugin>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var plugin in _plugins)
         {
             if (!plugin.Enabled || plugin.ModProvider is null)
@@ -1274,20 +1277,23 @@ internal sealed class LauncherPluginHost
             if (contribution is null || contribution.IsEmpty)
                 continue;
 
-            foreach (string argument in contribution.Arguments)
-            {
-                if (argument.Length == 0)
-                    continue;
-                if (!plan.Args.Contains(argument, StringComparer.Ordinal))
-                    plan.Args.Add(argument);
-            }
+            contributions.Add(new LauncherModMerge.Contribution(
+                plugin.Manifest.Id, contribution, plugin.Manifest.Mods));
+            plugins[plugin.Manifest.Id] = plugin;
+        }
 
-            foreach (var (name, value) in contribution.Environment)
-            {
-                if (name.Length > 0)
-                    plan.Env[name] = value;
-            }
+        // 依赖 / 冲突在这里判：不合规的贡献整份拒绝，而不是应用一半。
+        LauncherModMerge.Result merged = LauncherModMerge.Apply(plan, contributions);
+        notes.AddRange(merged.Notes);
+        foreach (LauncherModMerge.Refusal refusal in merged.Refusals)
+            LauncherLog.Write("plugins", $"{refusal.PluginId}：Mod 未加载 —— {refusal.Reason}");
 
+        foreach (LauncherModMerge.Contribution applied in merged.Applied)
+        {
+            if (!plugins.TryGetValue(applied.PluginId, out LoadedPlugin? plugin))
+                continue;
+
+            ModContribution contribution = applied.Payload;
             foreach (ModFileAction action in contribution.Files)
             {
                 string pluginFolder = plugin.Folder;
@@ -1316,96 +1322,13 @@ internal sealed class LauncherPluginHost
     /// <summary>
     /// Applies one file step inside the game directory. Returns an error, or empty.
     ///
-    /// The target is resolved through <see cref="LauncherPaths.TryResolveInside"/> (which trims
-    /// trailing separators and compares segment-wise) and refused when its parent chain crosses a
-    /// reparse point, so a junction inside the game folder cannot be used to write outside it.
-    /// A copy source must come from the plugin's own folder or data folder: otherwise a mod could
-    /// quietly copy any file the launcher can read into the game directory.
+    /// The implementation lives in <see cref="LauncherModFiles"/> so it can be tested without
+    /// WinUI; it keeps the same fences (path containment, reparse points, copy source ownership)
+    /// and adds the pre-mod backup / restore pair.
     /// </summary>
     internal static string ApplyModFileAction(string gameDirectory, ModFileAction action,
-        string? pluginFolder = null, string? pluginDataDir = null)
-    {
-        if (string.IsNullOrWhiteSpace(gameDirectory))
-            return "游戏目录未知，文件操作已跳过";
-
-        string root;
-        try
-        {
-            root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameDirectory));
-        }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return $"游戏目录无效：{error.Message}";
-        }
-
-        if (!LauncherPaths.TryResolveInside(root, Path.Combine(root, action.RelativeTarget ?? string.Empty), out string target))
-            return $"拒绝越界写入：{action.RelativeTarget}";
-
-        string targetParent = Path.GetDirectoryName(target) ?? string.Empty;
-        if (targetParent.Length > 0 && LauncherPaths.HasReparsePoint(root, targetParent))
-            return $"拒绝穿过符号链接写入：{action.RelativeTarget}";
-
-        try
-        {
-            switch (action.Kind)
-            {
-                case ModFileActionKind.Copy:
-                    if (string.IsNullOrWhiteSpace(action.SourcePath) || !File.Exists(action.SourcePath))
-                        return $"源文件不存在：{action.SourcePath}";
-                    if (!SourceIsOwnedByPlugin(action.SourcePath, pluginFolder, pluginDataDir))
-                        return $"拒绝从插件目录之外复制：{action.SourcePath}";
-                    if (File.Exists(target) && !action.Overwrite)
-                        return string.Empty;
-                    Directory.CreateDirectory(targetParent);
-                    File.Copy(action.SourcePath, target, overwrite: action.Overwrite);
-                    return string.Empty;
-
-                case ModFileActionKind.EnsureDirectory:
-                case ModFileActionKind.TouchDirectory:
-                    Directory.CreateDirectory(target);
-                    return string.Empty;
-
-                case ModFileActionKind.Delete:
-                    if (LauncherPaths.HasReparsePoint(root, target))
-                        return $"拒绝删除符号链接：{action.RelativeTarget}";
-                    if (File.Exists(target))
-                        File.Delete(target);
-                    else if (Directory.Exists(target))
-                        Directory.Delete(target, recursive: true);
-                    return string.Empty;
-
-                default:
-                    return $"未知文件操作：{action.Kind}";
-            }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException
-                                          or ArgumentException or NotSupportedException)
-        {
-            return $"文件操作失败（{action.RelativeTarget}）：{error.Message}";
-        }
-    }
-
-    /// <summary>A copy source may only come from the plugin's folder or its data folder.</summary>
-    private static bool SourceIsOwnedByPlugin(string sourcePath, string? pluginFolder, string? pluginDataDir)
-    {
-        // No ownership information (direct calls / tests): keep the old behaviour instead of
-        // refusing everything. ApplyMods always passes both folders, so real launches are gated.
-        if (string.IsNullOrEmpty(pluginFolder) && string.IsNullOrEmpty(pluginDataDir))
-            return true;
-
-        string full;
-        try
-        {
-            full = Path.GetFullPath(sourcePath);
-        }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
-
-        return (!string.IsNullOrEmpty(pluginFolder) && LauncherPaths.IsInside(pluginFolder, full))
-               || (!string.IsNullOrEmpty(pluginDataDir) && LauncherPaths.IsInside(pluginDataDir, full));
-    }
+        string? pluginFolder = null, string? pluginDataDir = null) =>
+        LauncherModFiles.Apply(gameDirectory, action, pluginFolder, pluginDataDir);
 
     // ---- launch observers -------------------------------------------------------
 

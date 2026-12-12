@@ -9,6 +9,11 @@
     <Compile Include="$(MSBuildThisFileDirectory)../src/Engine/LauncherPortRegistry.cs" Link="LauncherPortRegistry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../src/Engine/LauncherSettingsPaths.cs" Link="LauncherSettingsPaths.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../src/Engine/SettingsLayoutMigrator.cs" Link="SettingsLayoutMigrator.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../src/Engine/LauncherModMerge.cs" Link="LauncherModMerge.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../src/Engine/LauncherModFiles.cs" Link="LauncherModFiles.cs" />
+    <!-- Mod 契约（纯 POCO，不依赖 WinUI）：合并器与测试都要用。 -->
+    <Compile Include="$(MSBuildThisFileDirectory)../LauncherVI.PluginApi/Mods.cs" Link="Mods.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../LauncherVI.PluginApi/PluginSettings.cs" Link="PluginSettings.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../src/Engine/LauncherVersionContract.cs" Link="LauncherVersionContract.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../src/Engine/LauncherInstalledBuilds.cs" Link="LauncherInstalledBuilds.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../src/Engine/LauncherPipelineWarmup.cs" Link="LauncherPipelineWarmup.cs" />

@@ -3,6 +3,12 @@
 ## 未发布
 
 - **插件契约 v8：核心接口 + 兼容承诺**。新增 `IPluginHostV8`（`Manifest` / `Log` / `Launcher` / `Services` / `HasCapability` / `RequestRefresh`），并把 `IPluginHost` **冻结**——19 个旧成员全部保留、不再新增、v9 之前不删。宿主 facade **同时实现两代接口**：v6/v7 插件拿到的 `IPluginHost` 仍是全功能对象（零改动），v8 插件用 `host.Services.Get<IPluginHostV8>()` 拿干净核心。契约 `Version` 7 → 8，测试新增 v8 历史条目断言。
+- **Mod 层：依赖/冲突、覆盖备份、参数冲突可见、工作坊拆分**（详见 `docs/mod-layer-optimization-2026-12-13.md`）：
+  - `ModDefinition` 新增 `DependsOn` / `ConflictsWith`，`ModContribution` 新增 `ActiveMods`；合并前先校验，**不合规整份拒绝**并把原因写进启动备注（以前是后写的赢、缺依赖静默失效）；
+  - `Copy` 首次覆盖前把原件存成 `<file>.pre-mod`，新增 `ModFileActionKind.Restore` 供卸载还原（以前卸载后玩家的原文件永久变成 Mod 版本）；
+  - 两个 Mod 给同一开关设不同值时写一条可见备注，**不重排 argv**（端口各自的解析方式不同，宿主擅自删改参数更容易坏事）；
+  - 合并与文件操作抽到 `LauncherModMerge` / `LauncherModFiles`（纯 Engine，可测）；`LauncherWorkshopStore` 2356 行拆成 `partial` 三文件（1580 + 576 + 226），纯搬迁零行为变化；
+  - 测试：`RepositoryBuildChecks` 479 → **507**（合并 10、文件 10、参数 8）。
 
 ## 0.3.3.8 · 2026-12-12
 
