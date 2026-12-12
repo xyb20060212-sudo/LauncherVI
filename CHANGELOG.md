@@ -1,6 +1,12 @@
 # 变更记录
 
-## 未发布
+## 0.3.3.9 · 2026-12-13
+
+- 版本：`0.3.3.9`，文件版本：`0.3.3.9`。
+- **合入 4 个社区 PR，感谢作者**：
+  - 感谢 **@EMUMUI**：PR #92（设置每次保存滚动 `.bak`，退路不再依赖迁移）、PR #93（插件契约 v7/v8：`IPluginHost.Services` 服务分发与核心接口）、PR #95（Mod 层优化：依赖/冲突、覆盖备份、参数冲突可见、工作坊拆分）；
+  - 感谢 **@shenfanfan212**：PR #96（仓库与版本介绍可独立展开和收起）。
+- 说明：PR #95 与已合入的 #92 / #93 在 `CHANGELOG.md` 和 `tests/repository-builds/Program.cs` 上有重叠，已手动保留双方改动解决冲突，`RepositoryBuildChecks` 513 项全过。
 
 - **插件契约 v8：核心接口 + 兼容承诺**。新增 `IPluginHostV8`（`Manifest` / `Log` / `Launcher` / `Services` / `HasCapability` / `RequestRefresh`），并把 `IPluginHost` **冻结**——19 个旧成员全部保留、不再新增、v9 之前不删。宿主 facade **同时实现两代接口**：v6/v7 插件拿到的 `IPluginHost` 仍是全功能对象（零改动），v8 插件用 `host.Services.Get<IPluginHostV8>()` 拿干净核心。契约 `Version` 7 → 8，测试新增 v8 历史条目断言。
 - **Mod 层：依赖/冲突、覆盖备份、参数冲突可见、工作坊拆分**（详见 `docs/mod-layer-optimization-2026-12-13.md`）：

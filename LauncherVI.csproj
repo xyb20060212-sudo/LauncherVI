@@ -25,15 +25,15 @@
     <AssemblyName>LauncherVI</AssemblyName>
     <RootNamespace>LauncherVI</RootNamespace>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
-    <Version>0.3.3.8</Version>
+    <Version>0.3.3.9</Version>
     <!--
       版本号规则见 agent.md：发布标签 0.2.6 ⇔ 四段 0.2.6.0（第四段 0 留给正式版）；
       历史标签 0.2.0-alpha.1 这类仍可比，0.2.0-alpha.1 ⇔ 0.2.0.1。
       清单里的 version 必须与 FileVersion 一致 —— 更新助手装完要拿它校验新 exe。
     -->
-    <AssemblyVersion>0.3.3.8</AssemblyVersion>
-    <FileVersion>0.3.3.8</FileVersion>
-    <InformationalVersion>0.3.3.8</InformationalVersion>
+    <AssemblyVersion>0.3.3.9</AssemblyVersion>
+    <FileVersion>0.3.3.9</FileVersion>
+    <InformationalVersion>0.3.3.9</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- 优先 PowerShell 7（pwsh），没有就退回 Windows PowerShell；两者都找不到时构建立刻失败，
          免得又出现「字符串改了但嵌入资源没更新」的静默坑。 -->
