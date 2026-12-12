@@ -12,9 +12,8 @@ bool focused = args.Length == 2 && args[1] == "--downloads-and-saves";
 if ((args.Length != 1 && !focused) || !Path.IsPathFullyQualified(args[0]))
     throw new ArgumentException("Pass an absolute temporary test directory on the project drive [--downloads-and-saves].");
 
-string root = Path.GetFullPath(args[0]);
-if (Directory.Exists(root))
-    Directory.Delete(root, recursive: true);
+// Never clean the caller's directory. Each run owns only this fresh child.
+string root = Path.Combine(Path.GetFullPath(args[0]), $"engine-checks-{Guid.NewGuid():N}");
 Directory.CreateDirectory(root);
 // 在任何 LauncherPaths 访问之前锁定数据目录，保证 launcher-builds.json 等测试写入完全隔离在临时目录内。
 Environment.SetEnvironmentVariable("LAUNCHER_VI_DATA", Path.Combine(root, "launcher-data"));
@@ -121,13 +120,16 @@ try
     {
         try
         {
+            // The same timeout covers the initial loopback handshake and the body.
+            // Leave headroom for cold startup before the fixture stalls after two bytes.
             await LauncherNet.DownloadAsync(url, download, 100, null, CancellationToken.None,
-                idleTimeout: TimeSpan.FromSeconds(1));
+                idleTimeout: TimeSpan.FromSeconds(4));
             throw new InvalidOperationException("The stalled download completed.");
         }
         catch (IOException)
         {
-            Check(!File.Exists(download) && await File.ReadAllTextAsync(download + ".part") == "ab",
+            Check(!File.Exists(download) && File.Exists(download + ".part") &&
+                await File.ReadAllTextAsync(download + ".part") == "ab",
                 "stalled downloads keep the received bytes without publishing an incomplete archive");
         }
     }, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab", stall: true);

@@ -151,12 +151,15 @@ internal static class LauncherArchive
         string kind, Action<string>? log, CancellationToken cancellation)
     {
         string tar = LauncherProcess.SystemTool("tar.exe") ?? "tar";
-        var result = await RunBoundedExtractorAsync(tar, ["-xf", archive, "-C", destination],
+        // The extractor already runs in destination. Avoid passing the Windows drive
+        // twice: GNU tar treats the colon as a remote host and backslashes as escapes.
+        string tarArchive = Path.GetFullPath(archive).Replace(Path.DirectorySeparatorChar, '/');
+        var result = await RunBoundedExtractorAsync(tar, ["-xf", tarArchive],
             destination, log, cancellation).ConfigureAwait(false);
         if (!result.Ok)
         {
             ResetDirectory(destination);
-            var retry = await RunBoundedExtractorAsync(tar, ["-xf", archive, "-C", destination, "--force-local"],
+            var retry = await RunBoundedExtractorAsync(tar, ["--force-local", "-xf", tarArchive],
                 destination, log, cancellation).ConfigureAwait(false);
             result = retry;
         }
