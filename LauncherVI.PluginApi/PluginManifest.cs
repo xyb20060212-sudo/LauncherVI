@@ -44,7 +44,7 @@ public static class PluginContract
     /// install / uninstall on <see cref="IThemeService"/>. Additive again: a v5 plugin keeps
     /// working unchanged.
     /// </summary>
-    public const int Version = 6;
+    public const int Version = 8;
 
     /// <summary>
     /// One entry per contract version, oldest first.
@@ -60,6 +60,8 @@ public static class PluginContract
         (4, "主题 / 窗口 / 存储 / 系统 / 事件 / Mod / 能力服务挂到 IPluginHost"),
         (5, "IPluginHost.Badges 与 IRankBadgeService.Create 三参重载（默认实现回落两参）"),
         (6, "IPluginHost.ShowNotice / CopyToClipboard / Files / Bus，以及主题包安装与卸载"),
+        (7, "IPluginHost.Services 服务分发：按类型取服务、按能力过滤；旧的 13 个成员保留但推荐改用 Services"),
+        (8, "IPluginHostV8 核心接口（Manifest/Log/Launcher/Services/HasCapability/RequestRefresh）；IPluginHost 冻结：保留全部旧成员、不再新增，v9 之前不删"),
     ];
 
     /// <summary>File name every plugin entry assembly uses, so discovery is unambiguous.</summary>

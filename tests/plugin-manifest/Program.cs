@@ -233,13 +233,19 @@ internal static class Program
         Check("未知能力被识别出来", unknown.Count == 1 && unknown[0] == "made.up",
             string.Join(",", unknown));
         Check("网络能力前缀被认作已知", PluginCapabilities.IsKnown("net:https://example.com"));
-        Check("契约版本为 6", PluginContract.Version == 6, PluginContract.Version.ToString());
+        Check("契约版本为 8", PluginContract.Version == 8, PluginContract.Version.ToString());
 
         // 版本历史是单一真相：只 bump Version 不写 History 的改动必须在这里失败。
         Check("契约版本历史非空", PluginContract.History.Length > 0);
         Check("契约版本历史递增",
             PluginContract.History.Zip(PluginContract.History.Skip(1))
                 .All(pair => pair.First.Version < pair.Second.Version));
+        Check("v8 引入了核心接口",
+            PluginContract.History.Any(entry => entry.Version == 8 && entry.Added.Contains("IPluginHostV8")),
+            "History 里应有 v8 的 IPluginHostV8 条目");
+        Check("v7 引入了服务分发",
+            PluginContract.History.Any(entry => entry.Version == 7 && entry.Added.Contains("Services")),
+            "History 里应有 v7 的 Services 条目");
         Check("契约版本历史终点与 Version 一致",
             PluginContract.History[^1].Version == PluginContract.Version,
             $"history={PluginContract.History[^1].Version} version={PluginContract.Version}");

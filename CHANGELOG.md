@@ -1,5 +1,9 @@
 # 变更记录
 
+## 未发布
+
+- **插件契约 v8：核心接口 + 兼容承诺**。新增 `IPluginHostV8`（`Manifest` / `Log` / `Launcher` / `Services` / `HasCapability` / `RequestRefresh`），并把 `IPluginHost` **冻结**——19 个旧成员全部保留、不再新增、v9 之前不删。宿主 facade **同时实现两代接口**：v6/v7 插件拿到的 `IPluginHost` 仍是全功能对象（零改动），v8 插件用 `host.Services.Get<IPluginHostV8>()` 拿干净核心。契约 `Version` 7 → 8，测试新增 v8 历史条目断言。
+
 ## 0.3.3.8 · 2026-12-12
 
 - 版本：`0.3.3.8`，文件版本：`0.3.3.8`。

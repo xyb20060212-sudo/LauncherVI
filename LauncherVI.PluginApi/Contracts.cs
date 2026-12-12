@@ -105,7 +105,15 @@ public sealed class WidgetPlacement
     public double Opacity { get; set; } = 1;
 }
 
-/// <summary>What a plugin may ask of the launcher.</summary>
+/// <summary>
+/// What a plugin may ask of the launcher (v6 shape).
+///
+/// <para><b>Frozen as of v8.</b> Every member here keeps working — the host still implements this
+/// interface in full — but no member will be added to it again, and none will be removed before
+/// v9. New plugins should take <see cref="IPluginHostV8"/> (via
+/// <c>host.Services.Get&lt;IPluginHostV8&gt;()</c>) and read services from
+/// <see cref="Services"/>; old plugins need no change at all.</para>
+/// </summary>
 public interface IPluginHost
 {
     /// <summary>This plugin's manifest, already validated.</summary>
@@ -117,8 +125,18 @@ public interface IPluginHost
     ILauncherInfo Launcher { get; }
 
     /// <summary>
+    /// Typed service container (v7). Preferred over the individual properties below: a service
+    /// this host does not offer, or this plugin may not use, simply isn't there.
+    ///
+    /// <para>The properties below still work in v7 and are removed in v8. New plugins should read
+    /// services through <c>Services.TryGet&lt;T&gt;()</c>.</para>
+    /// </summary>
+    IPluginServices Services { get; }
+
+    /// <summary>
     /// Network access that honours the player's 连接 settings (proxy / mirror). Plugin
     /// traffic should go through this rather than a bare <c>HttpClient</c>.
+    /// <para>v7: prefer <c>Services.TryGet&lt;IHttpAccess&gt;()</c>. This property is removed in v8.</para>
     /// </summary>
     IHttpAccess Http { get; }
 

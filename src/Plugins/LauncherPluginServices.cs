@@ -318,7 +318,7 @@ internal sealed class PluginOverlayContext : IOverlayContext
 }
 
 /// <summary>The <see cref="IPluginHost"/> a plugin receives in Initialize.</summary>
-internal sealed class PluginHostFacade : IPluginHost
+internal sealed class PluginHostFacade : IPluginHost, IPluginHostV8
 {
     private readonly LauncherPluginServices _services;
     private readonly Dictionary<string, IPluginSettings> _settings;
@@ -377,6 +377,14 @@ internal sealed class PluginHostFacade : IPluginHost
     public IFilePickerService Files => _files ??= new PluginFilePickerService(Bridge);
 
     public IPluginBus Bus => _bus ??= new PluginBusHandle(_owner.Bus, Manifest.Id);
+
+    private IPluginServices? _serviceContainer;
+
+    /// <summary>Typed service container (v7). See <see cref="PluginServiceBindings"/> for the table.</summary>
+    public IPluginServices Services => _serviceContainer ??= new PluginServicesHandle(this);
+
+    /// <summary>The capability switches this plugin's host currently presents.</summary>
+    internal CapabilityGrants OwnerGrants => _owner.CurrentGrants;
 
     public void ShowNotice(string title, string detail) =>
         Bridge.ShowNotice(title ?? string.Empty, detail ?? string.Empty);
