@@ -17,5 +17,6 @@
     <Compile Include="Checks.cs.in" />
     <Compile Include="../../src/Shared/LauncherBuildInfo.cs" Link="LauncherBuildInfo.cs" />
     <Compile Include="../../src/Shared/LauncherProtocol.cs" Link="LauncherProtocol.cs" />
+    <Compile Include="../repository-builds/LauncherLogShim.cs" Link="LauncherLogShim.cs" />
   </ItemGroup>
 </Project>
