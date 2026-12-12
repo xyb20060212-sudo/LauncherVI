@@ -14,6 +14,14 @@ namespace LauncherVI.Updates;
 /// </summary>
 public static class UpdateRuntimeIdentity
 {
+    // The delta package cannot repair these files. Check presence separately
+    // so the three-component release fingerprint remains wire-compatible.
+    private static readonly string[] RequiredFiles =
+    [
+        "hostfxr.dll", "hostpolicy.dll", "System.Private.CoreLib.dll",
+        "Microsoft.WindowsAppRuntime.dll", "Microsoft.WindowsAppRuntime.pri", "WinRT.Runtime.dll",
+    ];
+
     private static readonly (string Label, string FileName)[] Components =
     [
         ("net", "coreclr.dll"),
@@ -28,6 +36,18 @@ public static class UpdateRuntimeIdentity
     public static string Capture(string installDirectory)
     {
         if (string.IsNullOrWhiteSpace(installDirectory)) return string.Empty;
+        foreach (string fileName in RequiredFiles)
+        {
+            try
+            {
+                var file = new FileInfo(Path.Combine(installDirectory, fileName));
+                if (!file.Exists || file.Length == 0) return string.Empty;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+            {
+                return string.Empty;
+            }
+        }
         var parts = new List<string>(Components.Length);
         foreach ((string label, string fileName) in Components)
         {

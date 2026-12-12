@@ -32,6 +32,8 @@ $requiredRuntime = @(
     'hostfxr.dll',
     'hostpolicy.dll',
     'coreclr.dll',
+    'System.Private.CoreLib.dll',
+    'Microsoft.Windows.SDK.NET.dll',
     'Microsoft.WindowsAppRuntime.dll',
     'Microsoft.UI.Xaml.dll',
     'Microsoft.WindowsAppRuntime.pri',

@@ -8,6 +8,6 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Program.cs;../../Updates/UpdateFeedClient.cs;../../Updates/UpdateVersion.cs;../../Updates/UpdateTrustConfiguration.cs;../../Updates/UpdateHealthReporter.cs;../../Updates/UpdateHelperStaging.cs;../../Updates/UpdateRuntimeIdentity.cs" />
+    <Compile Include="Program.cs;../../Updates/UpdateFeedClient.cs;../../Updates/UpdateVersion.cs;../../Updates/UpdateTrustConfiguration.cs;../../Updates/UpdateHealthReporter.cs;../../Updates/UpdateHelperStaging.cs;../../Updates/UpdateRuntimeIdentity.cs;../../Updates/UpdateWatchdog.cs" />
   </ItemGroup>
 </Project>

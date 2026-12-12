@@ -15,6 +15,25 @@ try
 {
     if (OperatingSystem.IsWindows())
     {
+        string runtime = Directory.CreateDirectory(Path.Combine(root, "runtime-check")).FullName;
+        foreach (string name in new[] { "coreclr.dll", "Microsoft.UI.Xaml.dll", "Microsoft.Windows.SDK.NET.dll" })
+            File.Copy(typeof(UpdateRuntimeIdentity).Assembly.Location, Path.Combine(runtime, name));
+        string[] required = ["hostfxr.dll", "hostpolicy.dll", "System.Private.CoreLib.dll",
+            "Microsoft.WindowsAppRuntime.dll", "Microsoft.WindowsAppRuntime.pri", "WinRT.Runtime.dll"];
+        foreach (string name in required) File.WriteAllText(Path.Combine(runtime, name), "fixture");
+        string identity = UpdateRuntimeIdentity.Capture(runtime);
+        Assert(identity.StartsWith("net=") && identity.Contains(";winui=") && identity.Contains(";sdk="),
+            "complete fixture preserves the existing runtime identity format");
+        foreach (string name in required)
+        {
+            string file = Path.Combine(runtime, name);
+            File.Delete(file);
+            Assert(UpdateRuntimeIdentity.Capture(runtime) == "", $"missing {name} must require installer");
+            File.WriteAllText(file, "");
+            Assert(UpdateRuntimeIdentity.Capture(runtime) == "", $"empty {name} must require installer");
+            File.WriteAllText(file, "fixture");
+        }
+        Console.WriteLine("PASS: incomplete runtime does not qualify for delta update");
         await CheckParentExitAsync();
         foreach (string name in new[] { "LauncherVI-0.2.0.2.zip", "LauncherVI-0.2.0-alpha.2.zip" })
         {
